@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Bot Ball Game</title>
+    <!-- Tailwind CSS for modern, responsive styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117;
+            color: #c9d1d9;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100vw;
+            height: 100vh;
+            perspective: 1000px;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 1rem;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5);
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+        .score-board {
+            display: flex;
+            justify-content: space-around;
+            padding: 1rem;
+            font-size: 1.5rem;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+        }
+        .game-message {
+            text-align: center;
+            font-size: 3rem;
+            font-weight: bold;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+            pointer-events: auto;
+        }
+        .fade-in {
+            opacity: 1;
+        }
+        .control-panel {
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            pointer-events: auto;
+        }
+        .control-row {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        .control-row label {
+            font-size: 1rem;
+            font-weight: bold;
+            color: #94a3b8;
+        }
+        .control-row select {
+            background-color: #1f2733;
+            border: 1px solid #334155;
+            color: #c9d1d9;
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+        }
+        .control-panel button {
+            background: linear-gradient(145deg, #1f2733, #151a21);
+            border: none;
+            color: #c9d1d9;
+            padding: 0.75rem 2rem;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            box-shadow: 5px 5px 10px #0a0c0e, -5px -5px 10px #242a32;
+            transition: all 0.2s ease-in-out;
+        }
+        .control-panel button:hover {
+            background: linear-gradient(145deg, #242a32, #1f2733);
+            transform: translateY(-2px);
+            box-shadow: 8px 8px 15px #0a0c0e, -8px -8px 15px #242a32;
+        }
+        .control-panel button:active {
+            transform: translateY(0);
+            box-shadow: inset 3px 3px 5px #0a0c0e, inset -3px -3px 5px #242a32;
+        }
+        .controls-info {
+            background-color: rgba(255, 255, 255, 0.1);
+            border-radius: 1rem;
+            padding: 1rem;
+            text-align: left;
+            font-size: 0.9rem;
+            width: 80%;
+            max-width: 400px;
+            margin-top: 1rem;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 flex justify-center items-center h-screen overflow-hidden">
+
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div id="ui-overlay">
+            <div class="score-board">
+                <div class="team-a-score">Team A: <span id="score-a">0</span></div>
+                <div class="team-b-score">Team B: <span id="score-b">0</span></div>
+            </div>
+            <div id="game-message" class="game-message"></div>
+            <div class="control-panel">
+                <div class="control-row">
+                    <label for="difficulty">Difficulty:</label>
+                    <select id="difficulty">
+                        <option value="easy">Easy</option>
+                        <option value="normal" selected>Normal</option>
+                        <option value="hard">Hard</option>
+                    </select>
+                </div>
+                <button id="start-button">Start Game</button>
+                <button id="pause-button" style="display:none; margin-top: 0.5rem;">Pause</button>
+                <div class="controls-info">
+                    <p><strong>Controls:</strong></p>
+                    <p>Move: <strong>WASD</strong> or <strong>Arrow Keys</strong></p>
+                    <p>Shoot/Pass: <strong>Spacebar</strong> (when you have the ball)</p>
+                    <p>Pause/Resume: <strong>P</strong> key</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Three.js library from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js library for sound effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <script type="module">
+        // --- Game Constants & Variables ---
+        const GAME_STATE = {
+            IDLE: 'idle',
+            PLAYING: 'playing',
+            PAUSED: 'paused',
+            SCORED: 'scored',
+            OVER: 'game over'
+        };
+        const KEY_ACTIONS = {
+            'w': 'moveForward', 'ArrowUp': 'moveForward',
+            's': 'moveBackward', 'ArrowDown': 'moveBackward',
+            'a': 'moveLeft', 'ArrowLeft': 'moveLeft',
+            'd': 'moveRight', 'ArrowRight': 'moveRight',
+            ' ': 'shoot', // Spacebar
+            'p': 'pause'
+        };
+
+        let gameState = GAME_STATE.IDLE;
+        const FIELD_WIDTH = 200;
+        const FIELD_LENGTH = 400;
+        const BOT_COUNT = 2; // Number of bots per team
+        const WINNING_SCORE = 5;
+
+        const DIFFICULTY_SETTINGS = {
+            easy: { playerSpeed: 1.5, botSpeed: 1, passSpeed: 1, passDuration: 200 },
+            normal: { playerSpeed: 2, botSpeed: 1.5, passSpeed: 1.2, passDuration: 150 },
+            hard: { playerSpeed: 2.5, botSpeed: 2.0, passSpeed: 1.5, passDuration: 100 }
+        };
+
+        let currentDifficulty = 'normal';
+
+        let scene, camera, renderer;
+        let ball, ballHolder = null;
+        let players = [];
+        let score = { teamA: 0, teamB: 0 };
+        let teamAColor = new THREE.Color(0.2, 0.7, 1.0);
+        let teamBColor = new THREE.Color(1.0, 0.4, 0.2);
+        let passTarget = null;
+        let ballVelocity = new THREE.Vector3();
+        let passTimer = 0;
+        let cameraTarget = new THREE.Vector3();
+        let obstacles = [];
+        let userPlayer = null;
+        let userPlayerVelocity = new THREE.Vector3();
+        let activeKeys = {};
+        let goalParticleSystem;
+
+        // --- UI Elements ---
+        const scoreAElement = document.getElementById('score-a');
+        const scoreBElement = document.getElementById('score-b');
+        const startButton = document.getElementById('start-button');
+        const pauseButton = document.getElementById('pause-button');
+        const gameMessageElement = document.getElementById('game-message');
+        const difficultySelect = document.getElementById('difficulty');
+
+        // --- Sound Effects using Tone.js ---
+        const passSynth = new Tone.Synth().toDestination();
+        const scoreSynth = new Tone.MembraneSynth().toDestination();
+        const wallSynth = new Tone.Synth({
+            oscillator: { type: 'sine' },
+            envelope: {
+                attack: 0.001,
+                decay: 0.1,
+                sustain: 0,
+                release: 0.1
+            }
+        }).toDestination();
+        const gameEndSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'sine' },
+            envelope: { attack: 0.5, decay: 0.5, sustain: 0.5, release: 0.5 }
+        }).toDestination();
+
+        const playPassSound = () => {
+            passSynth.triggerAttackRelease("C4", "8n");
+        };
+
+        const playScoreSound = () => {
+            Tone.Transport.scheduleOnce(() => {
+                scoreSynth.triggerAttackRelease("C3", "4n");
+                scoreSynth.triggerAttackRelease("G3", "4n", "+0.2");
+            });
+        };
+
+        const playWallSound = () => {
+            wallSynth.triggerAttackRelease("A2", "32n");
+        };
+
+        const playGameEndSound = () => {
+            gameEndSynth.triggerAttackRelease(["C4", "E4", "G4"], "1n");
+        };
+
+        // --- Initialization ---
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true, canvas: document.getElementById('game-canvas') });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x0d1117);
+
+            // Add lighting
+            const ambientLight = new THREE.HemisphereLight(0x404040, 0x404040, 1.5);
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(200, 300, 200);
+            scene.add(directionalLight);
+
+            // Create the game field with markings
+            createField();
+
+            // Add goals
+            addGoal(new THREE.Vector3(0, 0, FIELD_LENGTH / 2), teamBColor);
+            addGoal(new THREE.Vector3(0, 0, -FIELD_LENGTH / 2), teamAColor);
+
+            // Add obstacles
+            addObstacle(new THREE.Vector3(FIELD_WIDTH / 4, 0, 0), new THREE.Vector3(20, 10, 20));
+            addObstacle(new THREE.Vector3(-FIELD_WIDTH / 4, 0, 0), new THREE.Vector3(20, 10, 20));
+
+            // Create the ball
+            const ballGeometry = new THREE.SphereGeometry(3, 32, 32);
+            const ballMaterial = new THREE.MeshLambertMaterial({ color: 0xffa500 });
+            ball = new THREE.Mesh(ballGeometry, ballMaterial);
+            scene.add(ball);
+
+            // Create the players (bots and user)
+            createPlayers();
+            resetGame();
+
+            // Create goal particle system
+            createGoalParticles();
+
+            // Set initial camera position
+            camera.position.set(0, 150, 250);
+            camera.lookAt(0, 0, 0);
+
+            // Event listeners
+            startButton.addEventListener('click', () => {
+                if (gameState === GAME_STATE.IDLE || gameState === GAME_STATE.OVER) {
+                    // Start or reset game
+                    startGame();
+                } else if (gameState === GAME_STATE.PLAYING || gameState === GAME_STATE.PAUSED) {
+                    resetGame();
+                }
+            });
+
+            pauseButton.addEventListener('click', () => {
+                if (gameState === GAME_STATE.PLAYING) {
+                    pauseGame();
+                } else if (gameState === GAME_STATE.PAUSED) {
+                    resumeGame();
+                }
+            });
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', handleKeyDown);
+            window.addEventListener('keyup', handleKeyUp);
+            
+            difficultySelect.addEventListener('change', (event) => {
+                currentDifficulty = event.target.value;
+            });
+        }
+
+        function createField() {
+            const fieldMaterial = new THREE.MeshLambertMaterial({ color: 0x1e3a8a, side: THREE.DoubleSide });
+            const fieldGeometry = new THREE.PlaneGeometry(FIELD_WIDTH, FIELD_LENGTH);
+            const field = new THREE.Mesh(fieldGeometry, fieldMaterial);
+            field.rotation.x = -Math.PI / 2;
+            scene.add(field);
+
+            // Add field lines
+            const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const lineThickness = 0.5;
+
+            // Outer boundary lines
+            const line1 = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_WIDTH, lineThickness), lineMaterial);
+            line1.position.z = FIELD_LENGTH / 2;
+            line1.rotation.x = -Math.PI / 2;
+            scene.add(line1);
+
+            const line2 = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_WIDTH, lineThickness), lineMaterial);
+            line2.position.z = -FIELD_LENGTH / 2;
+            line2.rotation.x = -Math.PI / 2;
+            scene.add(line2);
+
+            const line3 = new THREE.Mesh(new THREE.PlaneGeometry(lineThickness, FIELD_LENGTH), lineMaterial);
+            line3.position.x = FIELD_WIDTH / 2;
+            line3.rotation.x = -Math.PI / 2;
+            scene.add(line3);
+
+            const line4 = new THREE.Mesh(new THREE.PlaneGeometry(lineThickness, FIELD_LENGTH), lineMaterial);
+            line4.position.x = -FIELD_WIDTH / 2;
+            line4.rotation.x = -Math.PI / 2;
+            scene.add(line4);
+
+            // Center line
+            const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_WIDTH, lineThickness), lineMaterial);
+            centerLine.position.y = 0.1;
+            centerLine.rotation.x = -Math.PI / 2;
+            scene.add(centerLine);
+
+            // Center circle
+            const circleGeometry = new THREE.RingGeometry(15, 16, 32);
+            const circle = new THREE.Mesh(circleGeometry, lineMaterial);
+            circle.rotation.x = -Math.PI / 2;
+            scene.add(circle);
+        }
+
+        function addGoal(position, color) {
+            const goalWidth = 40;
+            const goalHeight = 20;
+            const goalDepth = 5;
+
+            const postGeometry = new THREE.BoxGeometry(goalDepth, goalHeight, goalDepth);
+            const postMaterial = new THREE.MeshLambertMaterial({ color: color });
+
+            const leftPost = new THREE.Mesh(postGeometry, postMaterial);
+            leftPost.position.set(position.x - goalWidth / 2, position.y + goalHeight / 2, position.z);
+            scene.add(leftPost);
+
+            const rightPost = new THREE.Mesh(postGeometry, postMaterial);
+            rightPost.position.set(position.x + goalWidth / 2, position.y + goalHeight / 2, position.z);
+            scene.add(rightPost);
+
+            const topPost = new THREE.Mesh(new THREE.BoxGeometry(goalWidth, goalDepth, goalDepth), postMaterial);
+            topPost.position.set(position.x, position.y + goalHeight, position.z);
+            scene.add(topPost);
+
+            const netGeometry = new THREE.PlaneGeometry(goalWidth, goalHeight);
+            const netMaterial = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.2, side: THREE.DoubleSide });
+            const net = new THREE.Mesh(netGeometry, netMaterial);
+            net.position.set(position.x, position.y + goalHeight / 2, position.z - goalDepth);
+            scene.add(net);
+        }
+
+        function addObstacle(position, size) {
+            const obstacleGeometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+            const obstacleMaterial = new THREE.MeshLambertMaterial({ color: 0x888888 });
+            const obstacle = new THREE.Mesh(obstacleGeometry, obstacleMaterial);
+            obstacle.position.copy(position).setY(size.y / 2);
+            obstacles.push(obstacle);
+            scene.add(obstacle);
+        }
+
+        function createPlayers() {
+            players.forEach(p => scene.remove(p));
+            players = [];
+            userPlayer = null;
+
+            const bodyGeometry = new THREE.CylinderGeometry(5, 5, 10, 32);
+            const headGeometry = new THREE.SphereGeometry(3, 32, 32);
+            const playerMaterialA = new THREE.MeshLambertMaterial({ color: teamAColor });
+            const playerMaterialB = new THREE.MeshLambertMaterial({ color: teamBColor });
+
+            // Create the user player (Team A)
+            userPlayer = createPlayerMesh(playerMaterialA, 'userPlayer', 'A', true);
+            players.push(userPlayer);
+            scene.add(userPlayer);
+
+            // Create the bots
+            for (let i = 0; i < BOT_COUNT; i++) {
+                const botA = createPlayerMesh(playerMaterialA, `botA_${i}`, 'A', false);
+                players.push(botA);
+                scene.add(botA);
+
+                const botB = createPlayerMesh(playerMaterialB, `botB_${i}`, 'B', false);
+                players.push(botB);
+                scene.add(botB);
+            }
+        }
+        
+        function createPlayerMesh(material, name, team, isUser) {
+            const playerGroup = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 10, 32), material);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(3, 32, 32), material);
+            body.position.setY(5);
+            head.position.setY(12);
+            playerGroup.add(body, head);
+            
+            playerGroup.name = name;
+            playerGroup.team = team;
+            playerGroup.isUser = isUser;
+            playerGroup.velocity = new THREE.Vector3();
+            
+            return playerGroup;
+        }
+        
+        function createGoalParticles() {
+            const particleCount = 200;
+            const particles = new THREE.BufferGeometry();
+            const positions = [];
+            const colors = [];
+            
+            const color = new THREE.Color();
+            
+            for (let i = 0; i < particleCount; i++) {
+                positions.push(0, 0, 0);
+                color.setHSL(Math.random(), 1.0, 0.5);
+                colors.push(color.r, color.g, color.b);
+            }
+            
+            particles.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            particles.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            
+            const particleMaterial = new THREE.PointsMaterial({
+                size: 2,
+                vertexColors: true,
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0
+            });
+            
+            goalParticleSystem = new THREE.Points(particles, particleMaterial);
+            goalParticleSystem.visible = false;
+            scene.add(goalParticleSystem);
+        }
+        
+        function emitGoalParticles(position) {
+            const positions = goalParticleSystem.geometry.attributes.position.array;
+            for (let i = 0; i < positions.length; i += 3) {
+                positions[i] = position.x;
+                positions[i + 1] = position.y;
+                positions[i + 2] = position.z;
+            }
+            
+            goalParticleSystem.geometry.attributes.position.needsUpdate = true;
+            goalParticleSystem.visible = true;
+            goalParticleSystem.material.opacity = 1;
+
+            new TWEEN.Tween(goalParticleSystem.material)
+                .to({ opacity: 0 }, 1000)
+                .start();
+        }
+
+        function resetGame() {
+            if (Tone.context.state !== 'running') {
+                Tone.start();
+            }
+            createPlayers();
+            // Reset player and ball positions
+            let teamAPositions = [
+                new THREE.Vector3(0, 5, FIELD_LENGTH / 4),
+                new THREE.Vector3(-FIELD_WIDTH / 4, 5, FIELD_LENGTH / 4),
+                new THREE.Vector3(FIELD_WIDTH / 4, 5, FIELD_LENGTH / 4),
+            ];
+            let teamBPositions = [
+                new THREE.Vector3(0, 5, -FIELD_LENGTH / 4),
+                new THREE.Vector3(-FIELD_WIDTH / 4, 5, -FIELD_LENGTH / 4),
+                new THREE.Vector3(FIELD_WIDTH / 4, 5, -FIELD_LENGTH / 4),
+            ];
+
+            players.forEach(player => {
+                 if (player.team === 'A') {
+                    player.position.copy(teamAPositions.shift());
+                } else {
+                    player.position.copy(teamBPositions.shift());
+                }
+                player.velocity.set(0, 0, 0);
+            });
+
+            ballHolder = players[Math.floor(Math.random() * players.length)];
+            
+            ball.position.copy(ballHolder.position).add(new THREE.Vector3(0, 5, 0));
+            ballVelocity.set(0, 0, 0);
+            passTarget = null;
+            passTimer = 0;
+
+            score.teamA = 0;
+            score.teamB = 0;
+            updateScoreUI();
+
+            gameState = GAME_STATE.IDLE;
+            gameMessageElement.classList.remove('fade-in');
+            startButton.textContent = 'Start Game';
+            pauseButton.style.display = 'none';
+            difficultySelect.disabled = false;
+        }
+
+        function startGame() {
+            if (Tone.context.state !== 'running') {
+                Tone.start();
+            }
+            gameState = GAME_STATE.PLAYING;
+            startButton.textContent = 'Reset Game';
+            pauseButton.style.display = 'block';
+            difficultySelect.disabled = true;
+            showMessage('Game On!', 1000);
+        }
+        
+        function pauseGame() {
+            gameState = GAME_STATE.PAUSED;
+            pauseButton.textContent = 'Resume';
+            showMessage('Paused', 0);
+        }
+
+        function resumeGame() {
+            if (Tone.context.state !== 'running') {
+                Tone.start();
+            }
+            gameState = GAME_STATE.PLAYING;
+            pauseButton.textContent = 'Pause';
+            gameMessageElement.classList.remove('fade-in');
+        }
+
+        // --- Keyboard Input Handlers ---
+        function handleKeyDown(event) {
+            const key = event.key.toLowerCase();
+            if (KEY_ACTIONS[key]) {
+                if (key === 'p') {
+                    if (gameState === GAME_STATE.PLAYING) {
+                        pauseGame();
+                    } else if (gameState === GAME_STATE.PAUSED) {
+                        resumeGame();
+                    }
+                } else if (gameState === GAME_STATE.PLAYING) {
+                    activeKeys[key] = true;
+                    if (key === ' ' && ballHolder === userPlayer) {
+                        passBall(userPlayer, null);
+                    }
+                }
+            }
+        }
+
+        function handleKeyUp(event) {
+            const key = event.key.toLowerCase();
+            if (KEY_ACTIONS[key]) {
+                activeKeys[key] = false;
+            }
+        }
+
+        // --- Game Logic ---
+        function updateGame() {
+            if (gameState !== GAME_STATE.PLAYING) return;
+            const settings = DIFFICULTY_SETTINGS[currentDifficulty];
+
+            handleUserPlayerMovement(settings.playerSpeed);
+
+            players.forEach(player => {
+                if (!player.isUser) {
+                    handleBotMovement(player, settings);
+                }
+            });
+
+            if (ballHolder) {
+                ball.position.copy(ballHolder.position).add(new THREE.Vector3(0, 5, 0));
+                
+                if (!ballHolder.isUser) {
+                    passTimer += 1;
+                    if (passTimer > settings.passDuration) {
+                        const target = findBestTarget(ballHolder);
+                        if (target) {
+                            passBall(ballHolder, target);
+                        }
+                    }
+                }
+            } else if (passTarget) {
+                ball.position.add(ballVelocity);
+                checkForCollisions();
+                
+                const distance = ball.position.distanceTo(passTarget.position);
+                if (distance < 10) {
+                    ballHolder = passTarget;
+                    passTarget = null;
+                    passTimer = 0;
+                    playPassSound();
+                }
+            } else {
+                ball.position.add(ballVelocity.multiplyScalar(0.99));
+                checkForCollisions();
+                players.forEach(player => {
+                    const distance = ball.position.distanceTo(player.position);
+                    if (distance < 10) {
+                        ballHolder = player;
+                        passTimer = 0;
+                        ballVelocity.set(0, 0, 0);
+                    }
+                });
+            }
+
+            checkForGoal();
+        }
+
+        function handleUserPlayerMovement(speed) {
+            userPlayerVelocity.set(0, 0, 0);
+            const moveVector = new THREE.Vector3();
+            
+            // Get camera's forward and right vectors
+            const cameraDirection = new THREE.Vector3();
+            camera.getWorldDirection(cameraDirection);
+            cameraDirection.y = 0;
+            cameraDirection.normalize();
+
+            const rightDirection = new THREE.Vector3().crossVectors(cameraDirection, camera.up);
+            
+            if (activeKeys['w'] || activeKeys['ArrowUp']) moveVector.add(cameraDirection);
+            if (activeKeys['s'] || activeKeys['ArrowDown']) moveVector.sub(cameraDirection);
+            if (activeKeys['a'] || activeKeys['ArrowLeft']) moveVector.sub(rightDirection);
+            if (activeKeys['d'] || activeKeys['ArrowRight']) moveVector.add(rightDirection);
+
+            if (moveVector.length() > 0) {
+                moveVector.normalize().multiplyScalar(speed);
+                userPlayer.position.add(moveVector);
+            }
+
+            userPlayer.position.x = Math.max(-FIELD_WIDTH / 2, Math.min(FIELD_WIDTH / 2, userPlayer.position.x));
+            userPlayer.position.z = Math.max(-FIELD_LENGTH / 2, Math.min(FIELD_LENGTH / 2, userPlayer.position.z));
+        }
+
+        function handleBotMovement(bot, settings) {
+            let targetPosition;
+            if (ballHolder && ballHolder.team === bot.team) {
+                const opponentGoalZ = bot.team === 'A' ? FIELD_LENGTH / 2 : -FIELD_LENGTH / 2;
+                const distanceToGoal = Math.abs(opponentGoalZ - bot.position.z);
+                
+                if (distanceToGoal < 80) { // Aggressive AI: move to a shooting position
+                    targetPosition = new THREE.Vector3(0, 0, opponentGoalZ).sub(bot.position).normalize();
+                } else { // Look to pass or advance
+                    const passTarget = findBestTarget(bot);
+                    if (passTarget) {
+                       targetPosition = new THREE.Vector3().copy(passTarget.position).sub(bot.position).normalize();
+                    } else { // Fallback: just move forward
+                       targetPosition = new THREE.Vector3(0, 0, bot.team === 'A' ? 1 : -1);
+                    }
+                }
+            } else {
+                targetPosition = new THREE.Vector3().copy(ball.position).sub(bot.position).normalize();
+            }
+
+            targetPosition.x += (Math.random() - 0.5) * 0.1;
+            targetPosition.z += (Math.random() - 0.5) * 0.1;
+
+            bot.velocity.lerp(targetPosition.multiplyScalar(settings.botSpeed), 0.1);
+            bot.velocity.clampLength(0, settings.botSpeed);
+            bot.position.add(bot.velocity);
+
+            bot.position.x = Math.max(-FIELD_WIDTH / 2, Math.min(FIELD_WIDTH / 2, bot.position.x));
+            bot.position.z = Math.max(-FIELD_LENGTH / 2, Math.min(FIELD_LENGTH / 2, bot.position.z));
+        }
+
+        function checkForCollisions() {
+            obstacles.forEach(obstacle => {
+                const box = new THREE.Box3().setFromObject(obstacle);
+                if (box.containsPoint(ball.position)) {
+                    playWallSound();
+                    ballVelocity.negate();
+                    ball.position.add(ballVelocity.clone().normalize().multiplyScalar(5));
+                }
+            });
+            if (ball.position.x > FIELD_WIDTH / 2 || ball.position.x < -FIELD_WIDTH / 2) {
+                 playWallSound();
+                 ballVelocity.x *= -1;
+            }
+            if (ball.position.z > FIELD_LENGTH / 2 || ball.position.z < -FIELD_LENGTH / 2) {
+                playWallSound();
+                ballVelocity.z *= -1;
+            }
+        }
+
+        function findBestTarget(currentHolder) {
+            const teammates = players.filter(p => p.team === currentHolder.team && p !== currentHolder);
+            if (teammates.length > 0) {
+                let bestTarget = null;
+                let bestScore = -Infinity;
+
+                teammates.forEach(tm => {
+                    const distanceToGoal = new THREE.Vector3(0, 0, currentHolder.team === 'A' ? FIELD_LENGTH / 2 : -FIELD_LENGTH / 2).distanceTo(tm.position);
+                    const distanceToHolder = currentHolder.position.distanceTo(tm.position);
+                    const score = distanceToGoal - distanceToHolder; // Simple heuristic
+
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestTarget = tm;
+                    }
+                });
+                return bestTarget;
+            }
+            return null;
+        }
+
+        function passBall(passer, receiver) {
+            ballHolder = null;
+            ball.position.copy(passer.position).add(new THREE.Vector3(0, 5, 0));
+            playPassSound();
+
+            if (receiver) {
+                passTarget = receiver;
+                ballVelocity.copy(receiver.position).sub(passer.position).normalize().multiplyScalar(DIFFICULTY_SETTINGS[currentDifficulty].passSpeed);
+            } else {
+                passTarget = null;
+                // User shot calculation
+                const forward = new THREE.Vector3();
+                userPlayer.getWorldDirection(forward);
+                forward.y = 0;
+                forward.normalize();
+                
+                ballVelocity.copy(forward).multiplyScalar(DIFFICULTY_SETTINGS[currentDifficulty].playerSpeed * 2);
+            }
+        }
+        
+        function handleGoal(scoringTeam) {
+            gameState = GAME_STATE.SCORED;
+            playScoreSound();
+            const goalPosition = new THREE.Vector3(0, 0, scoringTeam === 'A' ? FIELD_LENGTH / 2 : -FIELD_LENGTH / 2);
+            emitGoalParticles(goalPosition);
+            showMessage(`Team ${scoringTeam} SCORES!`, 1500);
+            if (scoringTeam === 'A') {
+                score.teamA++;
+            } else {
+                score.teamB++;
+            }
+            updateScoreUI();
+            checkGameOver();
+            
+            if (gameState !== GAME_STATE.OVER) {
+                 setTimeout(() => {
+                    resetBallAndPlayers();
+                    gameState = GAME_STATE.PLAYING;
+                }, 1500);
+            }
+        }
+        
+        function resetBallAndPlayers() {
+            ballHolder = players[Math.floor(Math.random() * players.length)];
+            ball.position.copy(ballHolder.position).add(new THREE.Vector3(0, 5, 0));
+            ballVelocity.set(0, 0, 0);
+            passTarget = null;
+            passTimer = 0;
+            userPlayerVelocity.set(0, 0, 0);
+            activeKeys = {};
+        }
+
+        function checkForGoal() {
+            if (gameState !== GAME_STATE.PLAYING) return;
+            
+            const goalAreaA = new THREE.Box3(
+                new THREE.Vector3(-20, 0, FIELD_LENGTH / 2 - 5),
+                new THREE.Vector3(20, 10, FIELD_LENGTH / 2 + 5)
+            );
+            const goalAreaB = new THREE.Box3(
+                new THREE.Vector3(-20, 0, -FIELD_LENGTH / 2 - 5),
+                new THREE.Vector3(20, 10, -FIELD_LENGTH / 2 + 5)
+            );
+            
+            if (goalAreaA.containsPoint(ball.position)) {
+                handleGoal('B');
+            } else if (goalAreaB.containsPoint(ball.position)) {
+                handleGoal('A');
+            }
+        }
+        
+        function checkGameOver() {
+            if (score.teamA >= WINNING_SCORE) {
+                gameState = GAME_STATE.OVER;
+                playGameEndSound();
+                showMessage('Team A Wins!', 3000);
+            } else if (score.teamB >= WINNING_SCORE) {
+                gameState = GAME_STATE.OVER;
+                playGameEndSound();
+                showMessage('Team B Wins!', 3000);
+            }
+            if (gameState === GAME_STATE.OVER) {
+                startButton.textContent = 'Play Again';
+                pauseButton.style.display = 'none';
+            }
+        }
+
+        function updateScoreUI() {
+            scoreAElement.textContent = score.teamA;
+            scoreBElement.textContent = score.teamB;
+        }
+
+        function showMessage(text, duration) {
+            gameMessageElement.textContent = text;
+            gameMessageElement.classList.add('fade-in');
+            if (duration > 0) {
+                setTimeout(() => {
+                    gameMessageElement.classList.remove('fade-in');
+                }, duration);
+            }
+        }
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (gameState === GAME_STATE.PLAYING) {
+                updateGame();
+            }
+
+            const target = ballHolder || ball;
+            if (target) {
+                cameraTarget.lerp(target.position, 0.05);
+                camera.position.x = cameraTarget.x;
+                camera.position.z = cameraTarget.z + 100;
+                camera.position.y = 80;
+                camera.lookAt(cameraTarget);
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // Handle window resizing
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        window.onload = function() {
+            init();
+            animate();
+        };
+
+    </script>
+</body>
+</html>
